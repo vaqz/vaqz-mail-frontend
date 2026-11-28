@@ -3,7 +3,8 @@ main = 'src/index.js'
 compatibility_date = '2026-11-28'
 
 [vars]
-# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD, DESTINATION_EMAIL, SEND_FROM
+# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD, SEND_FROM, GMAIL_QUERY
+DESTINATION_EMAIL = 'netflixegy889@gmail.com'
 
 [[d1_databases]]
 binding = 'DB'
@@ -16,6 +17,7 @@ id = 'REPLACE_WITH_KV_NAMESPACE_ID'
 
 [[send_email]]
 name = 'EMAIL'
+destination_address = 'netflixegy889@gmail.com'
 
 [triggers]
 crons = ['*/5 * * * *']
