@@ -14,6 +14,6 @@ if(url.pathname==='/oauth/callback'&&req.method==='GET'){const state=url.searchP
 const identity=await accessIdentity(req,env);if(!identity)return json({error:'Authentication required. Protect portal with Cloudflare Access and configure Access JWT variables.'},401,cors);
 if(url.pathname==='/accounts'&&req.method==='GET'){const rows=await env.DB.prepare('SELECT id,email,status,connected_at,last_sync_at FROM connected_accounts ORDER BY connected_at DESC').all();return json({accounts:rows.results||[]},200,cors)}
 const match=url.pathname.match(/^\\/accounts\\/([^/]+)$/);if(match&&req.method==='DELETE'){await env.DB.prepare('DELETE FROM connected_accounts WHERE id=?').bind(match[1]).run();return json({ok:true},200,cors)}
-if(/^\\/accounts\\/[^/]+\\/sync$/.test(url.pathname)&&req.method==='POST')return json({ok:false,error:'Sync engine is intentionally disabled until filtering and delivery are configured.'},501,cors);
+if(/^\\/accounts\\/[^/]+\\/sync$/.test(url.pathname)&&req.method==='POST'){const id=url.pathname.split('/')[2];const row=await env.DB.prepare('SELECT * FROM connected_accounts WHERE id=?').bind(id).first();if(!row)return json({error:'Account not found'},404,cors);try{return json(await syncAccount(row,env),200,cors)}catch(e){return json({error:String(e)},502,cors)}}
 return json({error:'Not found'},404,cors);}
-async function runScheduledSync(env){/* polling disabled until sync and delivery are implemented */}
+async function runScheduledSync(env){await syncAll(env)}
