@@ -3,7 +3,7 @@ main = 'src/index.js'
 compatibility_date = '2026-11-28'
 
 [vars]
-# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD
+# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD, DESTINATION_EMAIL, SEND_FROM
 
 [[d1_databases]]
 binding = 'DB'
@@ -13,6 +13,9 @@ database_id = 'REPLACE_WITH_D1_DATABASE_ID'
 [[kv_namespaces]]
 binding = 'OAUTH_STATE'
 id = 'REPLACE_WITH_KV_NAMESPACE_ID'
+
+[[send_email]]
+name = 'EMAIL'
 
 [triggers]
 crons = ['*/5 * * * *']
