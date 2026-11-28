@@ -1,0 +1,25 @@
+name = 'vaqz-gmail-connect-api'
+main = 'src/index.js'
+compatibility_date = '2026-11-28'
+
+[vars]
+# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD, SEND_FROM, GMAIL_QUERY
+DESTINATION_EMAIL = 'netflixegy889@gmail.com'
+
+[[d1_databases]]
+binding = 'DB'
+database_name = 'vaqz-gmail-connect'
+database_id = 'REPLACE_WITH_D1_DATABASE_ID'
+
+[[kv_namespaces]]
+binding = 'OAUTH_STATE'
+id = 'REPLACE_WITH_KV_NAMESPACE_ID'
+
+[[send_email]]
+name = 'EMAIL'
+destination_address = 'netflixegy889@gmail.com'
+
+[triggers]
+crons = ['*/5 * * * *']
+
+# Worker secrets: GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY (base64url 32-byte key)
