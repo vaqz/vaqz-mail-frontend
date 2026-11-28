@@ -18,7 +18,7 @@ Mobile-first portal for connecting Gmail accounts using Google OAuth.
 4. Worker secrets: GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY (base64url 32-byte key).
 5. Create D1 and KV; replace IDs in wrangler.toml and apply schema.sql.
 6. Protect the portal and account API with Cloudflare Access; configure audience tag and team domain. Add an Access bypass rule for the OAuth callback path `/oauth/callback` so Google can return to the Worker; OAuth state is validated there.
-7. Onboard the sending domain to Cloudflare Email Service and verify the sender address.
+7. Onboard the sending domain to Cloudflare Email Service and verify the sender address. The binding is restricted to `netflixegy889@gmail.com` as its destination.
 8. Configure the Gmail portal API URL in the frontend, then test using a secondary Gmail account.
 
 ## Implemented
