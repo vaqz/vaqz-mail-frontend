@@ -1,26 +1,198 @@
-async function decrypt(value,keyString){const [iv,data]=value.split('.');const key=await crypto.subtle.importKey('raw',fromB64url(keyString),'AES-GCM',false,['decrypt']);const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64url(iv)},key,fromB64url(data));return new TextDecoder().decode(plain)}
-async function getAccessToken(row,env){let access=await decrypt(row.encrypted_access_token,env.TOKEN_ENCRYPTION_KEY);if(row.token_expiry>Date.now()+60000)return access;const refresh=await decrypt(row.encrypted_refresh_token,env.TOKEN_ENCRYPTION_KEY);const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,refresh_token:refresh,grant_type:'refresh_token'})});const data=await res.json();if(!res.ok||!data.access_token){await env.DB.prepare('UPDATE connected_accounts SET status=\'reauthorize\' WHERE id=?').bind(row.id).run();throw new Error('Refresh token failed; account requires reauthorization')}access=data.access_token;await env.DB.prepare('UPDATE connected_accounts SET encrypted_access_token=?,token_expiry=?,status=\'active\' WHERE id=?').bind(await encrypt(access,env.TOKEN_ENCRYPTION_KEY),Date.now()+((data.expires_in||3600)*1000),row.id).run();return access}
-function decodeBody(data){if(!data)return '';const raw=fromB64url(data);return new TextDecoder().decode(raw)}
-function collectBodies(payload){const text=[],html=[];function walk(p){if(p&&p.body&&p.body.data){const d=decodeBody(p.body.data);if(p.mimeType==='text/html')html.push(d);else if(p.mimeType==='text/plain')text.push(d)}(p.parts||[]).forEach(walk)}walk(payload);return {text:text.join('\n\n'),html:html.join('\n')}}
-function escapeHtml(s){return String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]))}
-async function syncAccount(row,env){if(!env.DESTINATION_EMAIL||!env.SEND_FROM||!env.EMAIL||!env.TOKEN_ENCRYPTION_KEY)return {skipped:true,reason:'Delivery configuration missing'};const access=await getAccessToken(row,env);const query=env.GMAIL_QUERY||'newer_than:2d';const list=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=100&q='+encodeURIComponent(query),{headers:{Authorization:'Bearer '+access}});const listing=await list.json();if(!list.ok)throw new Error('Gmail list failed: '+list.status);let sent=0;for(const item of listing.messages||[]){const existing=await env.DB.prepare('SELECT delivery_status FROM synced_messages WHERE account_id=? AND gmail_message_id=?').bind(row.id,item.id).first();if(existing&&existing.delivery_status==='sent')continue;const detail=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/'+encodeURIComponent(item.id)+'?format=full',{headers:{Authorization:'Bearer '+access}});const msg=await detail.json();if(!detail.ok)continue;const headers=msg.payload?.headers||[];const getHeader=n=>(headers.find(h=>h.name.toLowerCase()===n.toLowerCase())||{}).value||'';const bodies=collectBodies(msg.payload||{});const subject=getHeader('Subject')||'(no subject)',from=getHeader('From')||row.email,date=getHeader('Date')||'';const body=bodies.text||'(No plain-text body extracted. Please open original message in Gmail.)';const text='Forwarded Gmail message\n\nFrom: '+from+'\nDate: '+date+'\nSubject: '+subject+'\n\n'+body;const htmlBody=bodies.html?('<p><b>Forwarded Gmail message</b></p><p>From: '+escapeHtml(from)+'<br>Date: '+escapeHtml(date)+'<br>Subject: '+escapeHtml(subject)+'</p>'+bodies.html):undefined;await env.DB.prepare('INSERT OR IGNORE INTO synced_messages(account_id,gmail_message_id,delivery_status) VALUES(?,?,'+'\'sending\')').bind(row.id,item.id).run();try{await env.EMAIL.send({from:env.SEND_FROM,to:env.DESTINATION_EMAIL,subject:'[Gmail Forward] '+subject,text,html:htmlBody});await env.DB.prepare('UPDATE synced_messages SET delivery_status=\'sent\' WHERE account_id=? AND gmail_message_id=?').bind(row.id,item.id).run();sent++}catch(e){await env.DB.prepare('UPDATE synced_messages SET delivery_status=\'failed\' WHERE account_id=? AND gmail_message_id=?').bind(row.id,item.id).run();throw e}}await env.DB.prepare('UPDATE connected_accounts SET last_sync_at=CURRENT_TIMESTAMP WHERE id=?').bind(row.id).run();return {sent}}
-async function syncAll(env){const rows=await env.DB.prepare('SELECT * FROM connected_accounts WHERE status=\'active\'').all();for(const row of rows.results||[]){try{await syncAccount(row,env)}catch(err){console.error('Gmail sync error for',row.email,String(err))}}}
-const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
-const json=(data,status=200,cors={})=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json'}});
-const b64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
-const fromB64url=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
-async function encrypt(value,keyString){const key=await crypto.subtle.importKey('raw',fromB64url(keyString),'AES-GCM',false,['encrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(value));return b64url(iv)+'.'+b64url(data)}
-async function accessIdentity(req,env){if(!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD)return null;const token=req.headers.get('Cf-Access-Jwt-Assertion');if(!token)return null;try{const [h,p,s]=token.split('.');const header=JSON.parse(new TextDecoder().decode(fromB64url(h)));const payload=JSON.parse(new TextDecoder().decode(fromB64url(p)));if(header.alg!=='RS256'||!Array.isArray(payload.aud)||!payload.aud.includes(env.ACCESS_AUD)||payload.iss!=='https://'+env.ACCESS_TEAM_DOMAIN+'.cloudflareaccess.com')return null;const response=await fetch('https://'+env.ACCESS_TEAM_DOMAIN+'.cloudflareaccess.com/cdn-cgi/access/certs');const jwk=(await response.json()).keys.find(k=>k.kid===header.kid);if(!jwk)return null;const pub=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',pub,fromB64url(s),new TextEncoder().encode(h+'.'+p));return valid&&payload.exp>Date.now()/1000?payload:null}catch{return null}}
-export default {async fetch(req,env,ctx){return handle(req,env,ctx)},async scheduled(event,env,ctx){ctx.waitUntil(runScheduledSync(env))}};
-async function handle(req,env,ctx){
-const url=new URL(req.url),origin=env.PORTAL_ORIGIN||url.origin;const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Cf-Access-Jwt-Assertion','Access-Control-Allow-Credentials':'true'};
-if(req.headers.get('Origin')&&req.headers.get('Origin')!==origin)return json({error:'Origin not allowed'},403,cors);if(req.method==='OPTIONS')return new Response(null,{headers:cors});
-if(url.pathname==='/health')return json({ok:true,service:'gmail-connect',stage:'oauth-ready;sync-enabled-after-config'},200,cors);
-if(url.pathname==='/oauth/start'&&req.method==='GET'){if(!env.GOOGLE_CLIENT_ID||!env.PUBLIC_API_URL||!env.OAUTH_STATE)return json({error:'OAuth configuration incomplete'},503,cors);const state=crypto.randomUUID();await env.OAUTH_STATE.put(state,JSON.stringify({created:Date.now()}),{expirationTtl:600});const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');Object.entries({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.PUBLIC_API_URL+'/oauth/callback',response_type:'code',scope:SCOPE,access_type:'offline',prompt:'consent',state}).forEach(([k,v])=>u.searchParams.set(k,v));return json({url:u.toString()},200,cors)}
-if(url.pathname==='/oauth/callback'&&req.method==='GET'){if(!env.PORTAL_ORIGIN||!env.GOOGLE_CLIENT_SECRET)return new Response('Portal redirect or OAuth configuration missing.',{status:503});const state=url.searchParams.get('state'),code=url.searchParams.get('code');if(url.searchParams.get('error'))return new Response('Authorization cancelled or denied.',{status:400});if(!state||!code||!env.OAUTH_STATE||!env.TOKEN_ENCRYPTION_KEY)return new Response('OAuth state or encryption configuration missing.',{status:400});const stored=await env.OAUTH_STATE.get(state);if(!stored)return new Response('Invalid or expired OAuth state.',{status:400});await env.OAUTH_STATE.delete(state);const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:env.PUBLIC_API_URL+'/oauth/callback',grant_type:'authorization_code'})});const token=await tr.json();if(!tr.ok||!token.access_token)return new Response('Token exchange failed. Check OAuth configuration.',{status:502});const pr=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{headers:{Authorization:'Bearer '+token.access_token}});const profile=await pr.json();if(!pr.ok||!profile.emailAddress)return new Response('Unable to read Gmail profile.',{status:502});if(!token.refresh_token)return new Response('Google did not return a refresh token. Revoke this app access and retry consent.',{status:400});const id=crypto.randomUUID();try{await env.DB.prepare('INSERT INTO connected_accounts (id,email,encrypted_access_token,encrypted_refresh_token,token_expiry,status) VALUES (?,?,?,?,?,\'active\')').bind(id,profile.emailAddress,await encrypt(token.access_token,env.TOKEN_ENCRYPTION_KEY),await encrypt(token.refresh_token,env.TOKEN_ENCRYPTION_KEY),Date.now()+((token.expires_in||3600)*1000)).run()}catch(e){if(String(e).includes('UNIQUE'))return Response.redirect(env.PORTAL_ORIGIN+'?connected=already',302);throw e}return Response.redirect(env.PORTAL_ORIGIN+'?connected=1',302)}
-const identity=await accessIdentity(req,env);if(!identity)return json({error:'Authentication required. Protect portal with Cloudflare Access and configure Access JWT variables.'},401,cors);
-if(url.pathname==='/accounts'&&req.method==='GET'){const rows=await env.DB.prepare('SELECT id,email,status,connected_at,last_sync_at FROM connected_accounts ORDER BY connected_at DESC').all();return json({accounts:rows.results||[]},200,cors)}
-const parts=url.pathname.split('/');if(parts.length===3&&parts[1]==='accounts'&&parts[2]&&req.method==='DELETE'){const row=await env.DB.prepare('SELECT encrypted_refresh_token FROM connected_accounts WHERE id=?').bind(parts[2]).first();if(row){try{const refresh=await decrypt(row.encrypted_refresh_token,env.TOKEN_ENCRYPTION_KEY);await fetch('https://oauth2.googleapis.com/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:refresh})})}catch(e){console.error('OAuth revocation failed',String(e))}}await env.DB.prepare('DELETE FROM connected_accounts WHERE id=?').bind(parts[2]).run();return json({ok:true},200,cors)}
-if(parts.length===4&&parts[1]==='accounts'&&parts[2]&&parts[3]==='sync'&&req.method==='POST'){const id=parts[2];const row=await env.DB.prepare('SELECT * FROM connected_accounts WHERE id=?').bind(id).first();if(!row)return json({error:'Account not found'},404,cors);try{return json(await syncAccount(row,env),200,cors)}catch(e){return json({error:String(e)},502,cors)}}
-return json({error:'Not found'},404,cors);}
-async function runScheduledSync(env){await syncAll(env)}
+// Gmail Connect: portal + API served from one origin, protected by Cloudflare Access.
+import { verifyAccess } from './auth.js';
+import { FIXED_DESTINATION, GMAIL_READONLY_SCOPE, OAUTH_STATE_TTL_SECONDS, STATE_COOKIE, SUBREQUEST_BUDGET } from './config.js';
+import { ConfigError, decryptToken, encryptToken, randomToken, sha256b64url, timingSafeEqual } from './crypto.js';
+import { Budget, assertReadOnlyScopes, buildAuthUrl, exchangeCode, gmailGet, oauthConfigured, revokeToken } from './google.js';
+import { deliveryConfigured, syncAccount, syncAll } from './sync.js';
+import { STATIC_FILES } from './static.generated.js';
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function respond(body, status = 200, headers = {}) {
+  return new Response(body, { status, headers: { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', ...headers } });
+}
+const json = (data, status = 200, headers = {}) => respond(JSON.stringify(data), status, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
+const redirect = (location, headers = {}) => respond(null, 302, { Location: location, ...headers });
+
+function getCookie(req, name) {
+  const raw = req.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return v.join('=');
+  }
+  return null;
+}
+const stateCookie = (value, maxAge) => `${STATE_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+
+const maskEmail = e => { const [u, d] = String(e).split('@'); return u.slice(0, 2) + '•••@' + d; };
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await handle(request, env, ctx);
+    } catch (e) {
+      console.error('Unhandled error:', String(e?.message || e));
+      const msg = e instanceof ConfigError ? 'Server configuration is incomplete.' : 'Unexpected server error.';
+      return json({ error: msg }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(syncAll(env).then(r => console.log('Scheduled sync', JSON.stringify(r))).catch(e => console.error('Scheduled sync failed:', String(e?.message || e))));
+  },
+};
+
+export async function handle(req, env, ctx, fetchImpl = fetch) {
+  const url = new URL(req.url);
+  const path = url.pathname;
+
+  if (path === '/health') return json({ ok: true, service: 'gmail-connect' });
+
+  // Everything else requires a verified Cloudflare Access identity (fails closed).
+  const identity = await verifyAccess(req, env, fetchImpl);
+  if (!identity) return json({ error: 'Authentication required.' }, 401);
+
+  // Static portal.
+  if (req.method === 'GET' && STATIC_FILES[path === '/' ? '/index.html' : path]) {
+    const f = STATIC_FILES[path === '/' ? '/index.html' : path];
+    return respond(f.body, 200, { 'Content-Type': f.type });
+  }
+
+  if (path === '/oauth/callback' && req.method === 'GET') return oauthCallback(req, env, url, identity, fetchImpl);
+
+  if (!path.startsWith('/api/')) return json({ error: 'Not found' }, 404);
+
+  // CSRF protection for state-changing calls: same-origin + custom header (forces a CORS
+  // preflight that this Worker never approves).
+  if (req.method !== 'GET') {
+    const origin = req.headers.get('Origin');
+    if ((origin && origin !== url.origin) || req.headers.get('X-Gmail-Connect') !== '1') return json({ error: 'Request blocked.' }, 403);
+  }
+
+  if (path === '/api/status' && req.method === 'GET') {
+    return json({
+      user: identity.email,
+      oauthConfigured: oauthConfigured(env),
+      deliveryConfigured: deliveryConfigured(env),
+      destination: maskEmail(FIXED_DESTINATION),
+      scope: GMAIL_READONLY_SCOPE,
+      query: env.GMAIL_QUERY || 'in:inbox',
+    });
+  }
+
+  if (path === '/api/accounts' && req.method === 'GET') {
+    const rows = await env.DB.prepare(`SELECT id, email, status, connected_at, last_sync_at, last_sync_result, last_error, messages_forwarded
+      FROM connected_accounts ORDER BY connected_at DESC`).all();
+    return json({ accounts: (rows.results || []).map(r => ({ ...r, last_sync_result: safeParse(r.last_sync_result) })) });
+  }
+
+  if (path === '/api/oauth/start' && req.method === 'POST') {
+    if (!oauthConfigured(env)) return json({ error: 'Google sign-in is not configured yet. Add the Google OAuth client ID and secret to the Worker.' }, 503);
+    const state = randomToken(32);
+    const verifier = randomToken(48);
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare('INSERT INTO oauth_states (state_hash, subject, code_verifier, created_at, expires_at) VALUES (?,?,?,?,?)')
+      .bind(await sha256b64url(state), identity.sub, await encryptToken(verifier, env.TOKEN_ENCRYPTION_KEY, 'oauth-state', 'verifier'), now, now + OAUTH_STATE_TTL_SECONDS).run();
+    const authUrl = buildAuthUrl(env, state, await sha256b64url(verifier));
+    return json({ url: authUrl }, 200, { 'Set-Cookie': stateCookie(state, OAUTH_STATE_TTL_SECONDS) });
+  }
+
+  const m = path.match(/^\/api\/accounts\/([A-Za-z0-9-]{1,64})(\/sync)?$/);
+  if (m) {
+    const row = await env.DB.prepare('SELECT * FROM connected_accounts WHERE id=?').bind(m[1]).first();
+    if (!row) return json({ error: 'Account not found.' }, 404);
+
+    if (m[2] && req.method === 'POST') {
+      if (!deliveryConfigured(env)) return json({ error: 'Delivery to the destination mailbox is not configured.' }, 503);
+      try {
+        const result = await syncAccount(row, env, new Budget(SUBREQUEST_BUDGET, fetchImpl));
+        return json(result);
+      } catch (e) {
+        return json({ error: 'Sync failed: ' + String(e?.message || e).slice(0, 200) }, 502);
+      }
+    }
+    if (!m[2] && req.method === 'DELETE') {
+      try {
+        const refresh = await decryptToken(row.encrypted_refresh_token, env.TOKEN_ENCRYPTION_KEY, row.id, 'refresh');
+        await revokeToken(new Budget(2, fetchImpl), refresh);
+      } catch (e) {
+        console.error('Could not revoke token during disconnect:', String(e?.message || e));
+      }
+      await env.DB.prepare('DELETE FROM connected_accounts WHERE id=?').bind(row.id).run();
+      return json({ ok: true });
+    }
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+function safeParse(s) { try { return s ? JSON.parse(s) : null; } catch { return null; } }
+
+async function oauthCallback(req, env, url, identity, fetchImpl) {
+  const clear = { 'Set-Cookie': stateCookie('', 0) };
+  const fail = code => redirect('/?error=' + encodeURIComponent(code), clear);
+
+  const state = url.searchParams.get('state');
+  const cookieState = getCookie(req, STATE_COOKIE);
+  if (!state || !cookieState || !timingSafeEqual(state, cookieState)) return fail('state');
+
+  // One-time use: delete the state row and only proceed if this request removed it.
+  const stateHash = await sha256b64url(state);
+  const stored = await env.DB.prepare('SELECT subject, code_verifier, expires_at FROM oauth_states WHERE state_hash=?').bind(stateHash).first();
+  const del = await env.DB.prepare('DELETE FROM oauth_states WHERE state_hash=?').bind(stateHash).run();
+  if (!stored || (del.meta?.changes ?? 0) !== 1) return fail('state');
+  if (stored.expires_at < Math.floor(Date.now() / 1000)) return fail('expired');
+  if (stored.subject !== identity.sub) return fail('state');
+
+  if (url.searchParams.get('error')) return fail(url.searchParams.get('error') === 'access_denied' ? 'denied' : 'google');
+  const code = url.searchParams.get('code');
+  if (!code) return fail('google');
+  if (!oauthConfigured(env)) return fail('config');
+
+  const budget = new Budget(6, fetchImpl);
+  let token;
+  try {
+    const verifier = await decryptToken(stored.code_verifier, env.TOKEN_ENCRYPTION_KEY, 'oauth-state', 'verifier');
+    token = await exchangeCode(env, budget, code, verifier);
+  } catch (e) {
+    console.error('OAuth token exchange failed:', String(e?.message || e));
+    return fail('exchange');
+  }
+  try {
+    assertReadOnlyScopes(token.scope);
+  } catch {
+    await revokeToken(budget, token.refresh_token || token.access_token);
+    return fail('scope');
+  }
+
+  let profile;
+  try { profile = await gmailGet(budget, token.access_token, '/profile'); }
+  catch { return fail('profile'); }
+  const email = String(profile.emailAddress || '').toLowerCase();
+  if (!email) return fail('profile');
+
+  const existing = await env.DB.prepare('SELECT id FROM connected_accounts WHERE email=?').bind(email).first();
+  const id = existing ? existing.id : crypto.randomUUID();
+  if (!existing && !token.refresh_token) return fail('refresh');
+  const key = env.TOKEN_ENCRYPTION_KEY;
+  const access = await encryptToken(token.access_token, key, id, 'access');
+  const expiry = Date.now() + (token.expires_in || 3600) * 1000;
+
+  if (existing) {
+    const sets = ['encrypted_access_token=?', 'token_expiry=?', "status='active'", 'scope=?', 'last_error=NULL', 'updated_at=CURRENT_TIMESTAMP'];
+    const vals = [access, expiry, token.scope];
+    if (token.refresh_token) { sets.push('encrypted_refresh_token=?'); vals.push(await encryptToken(token.refresh_token, key, id, 'refresh')); }
+    await env.DB.prepare(`UPDATE connected_accounts SET ${sets.join(',')} WHERE id=?`).bind(...vals, id).run();
+    return redirect('/?connected=updated', clear);
+  }
+  // Only mail received after connecting is forwarded.
+  await env.DB.prepare(`INSERT INTO connected_accounts (id, email, encrypted_access_token, encrypted_refresh_token, token_expiry, scope, status, connected_by, sync_cursor)
+    VALUES (?,?,?,?,?,?, 'active', ?, ?)`)
+    .bind(id, email, access, await encryptToken(token.refresh_token, key, id, 'refresh'), expiry, token.scope, identity.email, Math.floor(Date.now() / 1000)).run();
+  return redirect('/?connected=1', clear);
+}

@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+src/static.generated.js
+.dev.vars

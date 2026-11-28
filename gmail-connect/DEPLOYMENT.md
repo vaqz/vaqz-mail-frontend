@@ -1,71 +1,40 @@
-# Deployment steps (configuration is still required)
+# Gmail Connect deployment
 
-## 1. Create Cloudflare resources
-From `gmail-connect/worker`:
-- `npx wrangler d1 create vaqz-gmail-connect`
-- `npx wrangler kv namespace create OAUTH_STATE`
-Copy returned IDs into `wrangler.toml` (replace the placeholders).
-Apply schema: `npx wrangler d1 execute vaqz-gmail-connect --remote --file schema.sql`.
+## Already done (Cloudflare account)
+| Resource | Value |
+|---|---|
+| Worker | `vaqz-gmail-connect-api` → https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev |
+| D1 | `vaqz-gmail-connect` (`d6757f48-4aaf-4dae-8d2d-61e9bb20e81f`), migration `0001_init.sql` applied and recorded |
+| Access app | "vaqz-gmail-connect-api - Cloudflare Workers", policy: Cloudflare account members, 24h session |
+| Secret | `TOKEN_ENCRYPTION_KEY` (32-byte key generated in Cloudflare) |
+| Cron | `*/5 * * * *` |
+| Email | `send_email` binding locked to `netflixegy889@gmail.com` (verified Email Routing destination); sender `gmail-connect@vaqzmobiz.com` (Email Routing enabled on vaqzmobiz.com) |
+| Logs | Workers logs on, query strings redacted |
 
-## 2. Google OAuth
-- In Google Cloud Console, create/select a project and enable Gmail API.
-- Create an OAuth Client ID (Web application).
-- Add authorized redirect URI: `https://YOUR-WORKER-DOMAIN/oauth/callback`.
-- The current scope is read-only: `https://www.googleapis.com/auth/gmail.readonly`.
-- Keep client secret out of the repository.
+Preview URLs are disabled. Nothing else in the account was changed.
 
-## 3. Cloudflare Email Service
-- Onboard a sending domain in Cloudflare Email Service and complete its DNS verification.
-- Choose a sender address on the verified domain (configure `SEND_FROM`).
-- The Wrangler email binding is restricted to the destination `netflixegy889@gmail.com`.
-- Cloudflare Free can send only to verified destination addresses; verify that destination for testing, or use the plan/feature that permits the intended recipient.
+## Remaining: Google OAuth client (you)
+1. Google Cloud Console → create/select a project → **APIs & Services → Library → Gmail API → Enable**.
+2. **OAuth consent screen**: User type *External*, add scope `.../auth/gmail.readonly` only.
+   While the app is in *Testing*, add every Gmail address you will connect under **Test users**.
+   (Testing-mode refresh tokens expire after 7 days; publishing a restricted-scope app requires Google
+   verification. For personal use, Testing + reconnect weekly is the simplest option.)
+3. **Credentials → Create credentials → OAuth client ID → Web application**.
+   Authorized redirect URI (exact):
+   `https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev/oauth/callback`
+4. Add both values as **Secrets** (not plain-text variables) on the Worker:
+   Cloudflare dashboard → Workers & Pages → `vaqz-gmail-connect-api` → Settings → Variables and Secrets →
+   Add → Type **Secret**: `GOOGLE_CLIENT_ID`, then `GOOGLE_CLIENT_SECRET`.
+   Or from `gmail-connect/worker`: `npx wrangler secret put GOOGLE_CLIENT_ID` and
+   `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+   Do not paste them into chat, code, or commit them.
 
-## 4. Worker settings
-Set vars in the Worker dashboard or Wrangler:
-- `GOOGLE_CLIENT_ID`
-- `PUBLIC_API_URL` (Worker origin, no trailing slash)
-- `PORTAL_ORIGIN` (portal origin)
-- `ACCESS_TEAM_DOMAIN` (team name only, without scheme)
-- `ACCESS_AUD` (Access app audience tag)
-- `SEND_FROM` (verified sender address)
-- Optional `GMAIL_QUERY` (default: `newer_than:2d`)
+## Test
+1. Open the portal on your phone, sign in through Cloudflare Access.
+2. Setup status should show both checks green.
+3. Connect a **secondary** Gmail account first; confirm Google shows only "Read your email messages and settings".
+4. Send that account a test email → tap **Sync now** (or wait ≤5 min) → confirm it arrives at the destination.
+5. Disconnect → confirm the account disappears and the app is gone from myaccount.google.com/permissions.
 
-Set secrets:
-- `GOOGLE_CLIENT_SECRET`
-- `TOKEN_ENCRYPTION_KEY` (base64url-encoded 32-byte key)
-
-Generate key with Node:
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-```
-
-From `gmail-connect/worker`:
-```bash
-npm install
-npx wrangler secret put GOOGLE_CLIENT_SECRET
-npx wrangler secret put TOKEN_ENCRYPTION_KEY
-npm run deploy
-``
-
-## 5. Cloudflare Access
-Protect the portal and Worker account-management endpoints with Access. Restrict policy to your own identity.
-**Bypass the OAuth callback path** `/oauth/callback` from Access login enforcement so Google can reach it; the callback validates a one-use, 10-minute OAuth state.
-Do not expose the account API without Access. Keep the Worker `workers.dev` host protected or disable it after configuring a protected custom domain.
-
-## 6. Static portal
-Host the contents of `gmail-connect/` as a static site (Cloudflare Pages recommended). Before publishing, set `window.GMAIL_CONNECT_API` in `config.js` to the Worker origin.
-Protect the portal itself with Access and use the same origin configured as `PORTAL_ORIGIN`.
-
-## 7. Test safely
-- Start with a secondary Gmail account.
-- Connect and verify account appears.
-- Manual sync: confirm the destination inbox receives the message.
-- Disconnect: confirm account is removed and OAuth token revoke is attempted.
-- Verify scheduled five-minute polling.
-- Check logs for errors before connecting primary mailbox.
-
-## Known feature limits
-- Recent-message polling (default two days), maximum 100 listed messages per run, no pagination/history cursor yet.
-- Extracted text/HTML only; attachments and original MIME are not forwarded.
-- No configurable filtering UI yet. Use `GMAIL_QUERY` Worker variable for Gmail search query.
-- Deployment and live OAuth/send tests are not performed from this repository work.
+## Redeploying
+From `gmail-connect/worker`: `npm test && npm run deploy`. Secrets are kept across deploys.

@@ -3,8 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test --no-warnings test/*.test.mjs",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "migrate": "wrangler d1 migrations apply vaqz-gmail-connect --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

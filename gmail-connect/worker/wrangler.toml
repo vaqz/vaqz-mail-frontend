@@ -1,25 +1,43 @@
-name = 'vaqz-gmail-connect-api'
-main = 'src/index.js'
-compatibility_date = '2026-11-28'
+name = "vaqz-gmail-connect-api"
+main = "src/index.js"
+compatibility_date = "2026-11-28"
+workers_dev = true
+preview_urls = false
+
+# Embeds ../index.html, ../app.js and ../styles.css into src/static.generated.js
+[build]
+command = "node build.mjs"
+
+[observability]
+enabled = true
 
 [vars]
-# Configure: GOOGLE_CLIENT_ID, PUBLIC_API_URL, PORTAL_ORIGIN, ACCESS_TEAM_DOMAIN, ACCESS_AUD, SEND_FROM, GMAIL_QUERY
-DESTINATION_EMAIL = 'netflixegy889@gmail.com'
+PUBLIC_BASE_URL = "https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev"
+# Cloudflare Access (Zero Trust) team + the audience tag of the "vaqz-gmail-connect-api" Access application
+ACCESS_TEAM_DOMAIN = "lucky-bonus-945d"
+ACCESS_AUD = "e340617e6036358e6e1b2b8863df67081956a2a9ee7e62a81a02b544420b3078"
+# Extra guard on top of the Access policy
+ALLOWED_EMAILS = "vaqzvasquez@gmail.com"
+# Sender on a zone with Email Routing enabled. Destination is fixed in code and in the binding below.
+SEND_FROM = "gmail-connect@vaqzmobiz.com"
+DESTINATION_EMAIL = "netflixegy889@gmail.com"
+GMAIL_QUERY = "in:inbox"
+MAX_MESSAGES_PER_RUN = "10"
 
 [[d1_databases]]
-binding = 'DB'
-database_name = 'vaqz-gmail-connect'
-database_id = 'REPLACE_WITH_D1_DATABASE_ID'
+binding = "DB"
+database_name = "vaqz-gmail-connect"
+database_id = "d6757f48-4aaf-4dae-8d2d-61e9bb20e81f"
+migrations_dir = "migrations"
 
-[[kv_namespaces]]
-binding = 'OAUTH_STATE'
-id = 'REPLACE_WITH_KV_NAMESPACE_ID'
-
+# Locked to the single verified destination mailbox.
 [[send_email]]
-name = 'EMAIL'
-destination_address = 'netflixegy889@gmail.com'
+name = "EMAIL"
+destination_address = "netflixegy889@gmail.com"
 
 [triggers]
-crons = ['*/5 * * * *']
+crons = ["*/5 * * * *"]
 
-# Worker secrets: GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY (base64url 32-byte key)
+# Secrets (never commit):
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  - from Google Cloud Console (you add these)
+#   TOKEN_ENCRYPTION_KEY                    - base64url 32-byte key (already generated in Cloudflare)
