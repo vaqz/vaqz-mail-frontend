@@ -1,0 +1,20 @@
+name = "vaqz-gmail-connect-api"
+main = "src/index.js"
+compatibility_date = "2026-11-28"
+
+[vars]
+# Set GOOGLE_CLIENT_ID, DESTINATION_EMAIL, PUBLIC_API_URL, PORTAL_ORIGIN
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vaqz-gmail-connect"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[kv_namespaces]]
+binding = "OAUTH_STATE"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Add secrets using Wrangler:
+# wrangler secret put GOOGLE_CLIENT_SECRET
+# wrangler secret put TOKEN_ENCRYPTION_KEY
+# wrangler secret put PORTAL_AUTH_SECRET
