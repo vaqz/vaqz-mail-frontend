@@ -1,27 +1,19 @@
-const SCOPE="https://www.googleapis.com/auth/gmail.readonly";
-export default {
- async fetch(req,env){
-  const url=new URL(req.url);
-  const cors={"Access-Control-Allow-Origin":env.PORTAL_ORIGIN||"*","Access-Control-Allow-Methods":"GET,POST,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type,Authorization"};
-  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
-  const json=(d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{...cors,"Content-Type":"application/json"}});
-  if(url.pathname==="/health")return json({ok:true,service:"gmail-connect",stage:"setup-required"});
-  if(url.pathname==="/oauth/start"&&req.method==="GET"){
-   if(!env.GOOGLE_CLIENT_ID||!env.PUBLIC_API_URL||!env.OAUTH_STATE)return json({error:"OAuth configuration incomplete"},503);
-   const state=crypto.randomUUID();
-   await env.OAUTH_STATE.put(state,"pending",{expirationTtl:600});
-   const u=new URL("https://accounts.google.com/o/oauth2/v2/auth");
-   u.searchParams.set("client_id",env.GOOGLE_CLIENT_ID);
-   u.searchParams.set("redirect_uri",env.PUBLIC_API_URL+"/oauth/callback");
-   u.searchParams.set("response_type","code");
-   u.searchParams.set("scope",SCOPE);
-   u.searchParams.set("access_type","offline");
-   u.searchParams.set("prompt","consent");
-   u.searchParams.set("state",state);
-   return json({url:u.toString()});
-  }
-  if(url.pathname==="/accounts")return json({accounts:[]});
-  if(url.pathname.startsWith("/oauth/callback"))return new Response("OAuth callback setup is not complete. Configure Google credentials and finish the backend implementation.",{status:501,headers:cors});
-  return json({error:"Not found"},404);
- }
-};
+const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
+const json=(data,status=200,cors={})=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json'}});
+const b64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');
+const fromB64url=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+async function encrypt(value,keyString){const key=await crypto.subtle.importKey('raw',fromB64url(keyString),'AES-GCM',false,['encrypt']);const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(value));return b64url(iv)+'.'+b64url(data)}
+async function accessIdentity(req,env){if(!env.ACCESS_TEAM_DOMAIN||!env.ACCESS_AUD)return null;const token=req.headers.get('Cf-Access-Jwt-Assertion');if(!token)return null;try{const [h,p,s]=token.split('.');const header=JSON.parse(new TextDecoder().decode(fromB64url(h)));const payload=JSON.parse(new TextDecoder().decode(fromB64url(p)));if(header.alg!=='RS256'||!Array.isArray(payload.aud)||!payload.aud.includes(env.ACCESS_AUD)||payload.iss!=='https://'+env.ACCESS_TEAM_DOMAIN+'.cloudflareaccess.com')return null;const response=await fetch('https://'+env.ACCESS_TEAM_DOMAIN+'.cloudflareaccess.com/cdn-cgi/access/certs');const jwk=(await response.json()).keys.find(k=>k.kid===header.kid);if(!jwk)return null;const pub=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',pub,fromB64url(s),new TextEncoder().encode(h+'.'+p));return valid&&payload.exp>Date.now()/1000?payload:null}catch{return null}}
+export default {async fetch(req,env,ctx){return handle(req,env,ctx)},async scheduled(event,env,ctx){ctx.waitUntil(runScheduledSync(env))}};
+async function handle(req,env,ctx){
+const url=new URL(req.url),origin=env.PORTAL_ORIGIN||url.origin;const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Methods':'GET,POST,DELETE,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Cf-Access-Jwt-Assertion','Access-Control-Allow-Credentials':'true'};
+if(req.headers.get('Origin')&&req.headers.get('Origin')!==origin)return json({error:'Origin not allowed'},403,cors);if(req.method==='OPTIONS')return new Response(null,{headers:cors});
+if(url.pathname==='/health')return json({ok:true,service:'gmail-connect',stage:'oauth-ready;sync-pending'},200,cors);
+if(url.pathname==='/oauth/start'&&req.method==='GET'){if(!env.GOOGLE_CLIENT_ID||!env.PUBLIC_API_URL||!env.OAUTH_STATE)return json({error:'OAuth configuration incomplete'},503,cors);const state=crypto.randomUUID();await env.OAUTH_STATE.put(state,JSON.stringify({created:Date.now()}),{expirationTtl:600});const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');Object.entries({client_id:env.GOOGLE_CLIENT_ID,redirect_uri:env.PUBLIC_API_URL+'/oauth/callback',response_type:'code',scope:SCOPE,access_type:'offline',prompt:'consent',state}).forEach(([k,v])=>u.searchParams.set(k,v));return json({url:u.toString()},200,cors)}
+if(url.pathname==='/oauth/callback'&&req.method==='GET'){const state=url.searchParams.get('state'),code=url.searchParams.get('code');if(url.searchParams.get('error'))return new Response('Authorization cancelled or denied.',{status:400});if(!state||!code||!env.OAUTH_STATE||!env.TOKEN_ENCRYPTION_KEY)return new Response('OAuth state or encryption configuration missing.',{status:400});const stored=await env.OAUTH_STATE.get(state);if(!stored)return new Response('Invalid or expired OAuth state.',{status:400});await env.OAUTH_STATE.delete(state);const tr=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri:env.PUBLIC_API_URL+'/oauth/callback',grant_type:'authorization_code'})});const token=await tr.json();if(!tr.ok||!token.access_token)return new Response('Token exchange failed. Check OAuth configuration.',{status:502});const pr=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile',{headers:{Authorization:'Bearer '+token.access_token}});const profile=await pr.json();if(!pr.ok||!profile.emailAddress)return new Response('Unable to read Gmail profile.',{status:502});if(!token.refresh_token)return new Response('Google did not return a refresh token. Revoke this app access and retry consent.',{status:400});const id=crypto.randomUUID();try{await env.DB.prepare('INSERT INTO connected_accounts (id,email,encrypted_access_token,encrypted_refresh_token,token_expiry,status) VALUES (?,?,?,?,?,\'active\')').bind(id,profile.emailAddress,await encrypt(token.access_token,env.TOKEN_ENCRYPTION_KEY),await encrypt(token.refresh_token,env.TOKEN_ENCRYPTION_KEY),Date.now()+((token.expires_in||3600)*1000)).run()}catch(e){if(String(e).includes('UNIQUE'))return Response.redirect(env.PORTAL_ORIGIN+'?connected=already',302);throw e}return Response.redirect(env.PORTAL_ORIGIN+'?connected=1',302)}
+const identity=await accessIdentity(req,env);if(!identity)return json({error:'Authentication required. Protect portal with Cloudflare Access and configure Access JWT variables.'},401,cors);
+if(url.pathname==='/accounts'&&req.method==='GET'){const rows=await env.DB.prepare('SELECT id,email,status,connected_at,last_sync_at FROM connected_accounts ORDER BY connected_at DESC').all();return json({accounts:rows.results||[]},200,cors)}
+const match=url.pathname.match(/^\\/accounts\\/([^/]+)$/);if(match&&req.method==='DELETE'){await env.DB.prepare('DELETE FROM connected_accounts WHERE id=?').bind(match[1]).run();return json({ok:true},200,cors)}
+if(/^\\/accounts\\/[^/]+\\/sync$/.test(url.pathname)&&req.method==='POST')return json({ok:false,error:'Sync engine is intentionally disabled until filtering and delivery are configured.'},501,cors);
+return json({error:'Not found'},404,cors);}
+async function runScheduledSync(env){/* polling disabled until sync and delivery are implemented */}
