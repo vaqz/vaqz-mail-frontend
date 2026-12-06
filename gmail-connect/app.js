@@ -62,6 +62,7 @@
       $('destination').textContent = s.destination;
       setCheck('chk-oauth', s.oauthConfigured, 'Google sign-in ready', 'Google sign-in not configured yet');
       setCheck('chk-delivery', s.deliveryConfigured, 'Delivery ready', 'Delivery not configured yet');
+      setCheck('chk-instant', s.instantConfigured, 'Instant delivery on', 'Instant delivery not set up (checks every minute)');
       connectBtn.disabled = !s.oauthConfigured;
       if (!s.oauthConfigured) connectBtn.textContent = 'Google sign-in not configured';
     } catch (e) {
@@ -82,11 +83,12 @@
       const pillClass = a.status === 'active' ? 'pill' : 'pill warn';
       const detail = 'Last sync ' + esc(timeAgo(a.last_sync_at)) +
         (a.last_sync_at ? ' · ' + (r.forwarded || 0) + ' new' : '') +
-        ' · ' + (a.messages_forwarded || 0) + ' forwarded total';
+        ' · ' + (a.messages_forwarded || 0) + ' forwarded total' + (a.instant ? ' · ⚡ instant' : '');
       return '<article class="account">' +
         '<div class="account-top"><div class="avatar">G</div><div class="account-info"><strong>' + esc(a.email) + '</strong>' +
         '<small>' + detail + '</small></div><span class="' + pillClass + '">' + esc(STATUS_LABEL[a.status] || a.status) + '</span></div>' +
         (a.last_error ? '<p class="error-line">' + esc(a.last_error) + '</p>' : '') +
+        (a.watch_error && a.status === 'active' ? '<p class="error-line">Instant delivery: ' + esc(a.watch_error) + '</p>' : '') +
         '<div class="actions">' +
         (a.status === 'active'
           ? '<button type="button" data-sync="' + esc(a.id) + '">Sync now</button>'

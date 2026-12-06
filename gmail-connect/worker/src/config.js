@@ -3,7 +3,7 @@
 // The only mailbox Gmail messages may ever be delivered to. The send_email binding in
 // wrangler.toml is also locked to this address (destination_address), so changing it
 // requires both a code change and a binding change plus a redeploy.
-export const FIXED_DESTINATION = 'netflixegy889@gmail.com';
+export const FIXED_DESTINATION = 'vaqz@vmhub.top';
 
 // The only Google OAuth scope this app may request or accept.
 export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -18,4 +18,7 @@ export const DEFAULT_MAX_MESSAGES_PER_RUN = 10;
 export const MAX_SEND_ATTEMPTS = 5;
 export const SYNC_LOCK_SECONDS = 300;
 export const CURSOR_OVERLAP_SECONDS = 300;
-export const MAX_BODY_CHARS = 400_000;
+export const MAX_BODY_CHARS = 200_000;
+// Messages larger than this are forwarded as a summary + "Open in Gmail" link, so a single
+// huge email cannot exhaust the Workers Free CPU limit.
+export const MAX_FULL_MESSAGE_BYTES = 300_000;

@@ -1,6 +1,6 @@
 // Gmail -> fixed destination mailbox synchronization.
 import {
-  CURSOR_OVERLAP_SECONDS, DEFAULT_MAX_MESSAGES_PER_RUN, FIXED_DESTINATION, MAX_BODY_CHARS,
+  CURSOR_OVERLAP_SECONDS, DEFAULT_MAX_MESSAGES_PER_RUN, FIXED_DESTINATION, MAX_BODY_CHARS, MAX_FULL_MESSAGE_BYTES,
   MAX_SEND_ATTEMPTS, SUBREQUEST_BUDGET, SYNC_LOCK_SECONDS,
 } from './config.js';
 import { fromB64url } from './crypto.js';
@@ -29,10 +29,11 @@ function decodePart(data) {
 
 export function extractMessage(msg) {
   const text = [], html = [], attachments = [];
+  const summaryOnly = Number(msg.sizeEstimate || 0) > MAX_FULL_MESSAGE_BYTES;
   (function walk(p) {
     if (!p) return;
     if (p.filename) attachments.push(p.filename);
-    else if (p.body && p.body.data) {
+    else if (!summaryOnly && p.body && p.body.data) {
       if (p.mimeType === 'text/html') html.push(decodePart(p.body.data));
       else if (p.mimeType === 'text/plain') text.push(decodePart(p.body.data));
     }
@@ -48,6 +49,7 @@ export function extractMessage(msg) {
     html: html.join('\n').slice(0, MAX_BODY_CHARS),
     attachments,
     snippet: msg.snippet || '',
+    summaryOnly,
   };
 }
 
@@ -69,6 +71,7 @@ export function buildForward(account, msg, parsed, env) {
     `Subject: ${parsed.subject}`,
   ];
   if (parsed.attachments.length) meta.push(`Attachments (open in Gmail): ${parsed.attachments.join(', ')}`);
+  if (parsed.summaryOnly) meta.push('Note: this email is large, so only a preview is included. Open it in Gmail for the full message.');
   const text = `Forwarded by Gmail Connect\n${meta.join('\n')}\nOpen in Gmail: ${link}\n\n` +
     (parsed.text || parsed.snippet || '(No plain-text body. Open the original in Gmail.)');
   const headerHtml = '<div style="font:13px/1.5 sans-serif;color:#475467;border-left:3px solid #1d4ed8;padding:8px 12px;margin:0 0 16px">' +
@@ -79,7 +82,7 @@ export function buildForward(account, msg, parsed, env) {
   const out = {
     from: { email: env.SEND_FROM, name: 'Gmail Connect' },
     to: FIXED_DESTINATION,
-    subject: `[Gmail: ${account.email}] ${parsed.subject}`.slice(0, 900),
+    subject: String(parsed.subject).slice(0, 900),
     text,
     html,
   };
@@ -146,6 +149,11 @@ export async function syncAccount(row, env, budget, opts = {}) {
 
     for (const id of todo) {
       if (forwarded + failed >= maxMessages || budget.remaining < 2) { stoppedEarly = true; break; }
+      const before = await env.DB.prepare('SELECT attempts FROM synced_messages WHERE account_id=? AND gmail_message_id=?').bind(row.id, id).first();
+      if (before && before.attempts >= MAX_SEND_ATTEMPTS) {
+        await recordMessage(env, row.id, id, 0, 'failed', 'Gave up after repeated failures', before.attempts);
+        failed++; pending--; continue;
+      }
       let msg;
       try { msg = await call(`/messages/${encodeURIComponent(id)}?format=full`); }
       catch (e) {
@@ -218,11 +226,14 @@ async function recordMessage(env, accountId, messageId, internalDate, status, er
     .bind(accountId, messageId, internalDate, status, attempts, error).run();
 }
 
-export async function syncAll(env, fetchImpl = fetch) {
-  const budget = new Budget(SUBREQUEST_BUDGET, fetchImpl);
+// opts.budget lets a caller share one subrequest budget across several steps of a run;
+// opts.skip(row) returns true for accounts that need no polling this run.
+export async function syncAll(env, fetchImpl = fetch, opts = {}) {
+  const budget = opts.budget || new Budget(SUBREQUEST_BUDGET, fetchImpl);
   const rows = (await env.DB.prepare("SELECT * FROM connected_accounts WHERE status='active' ORDER BY COALESCE(last_sync_at,'') ASC").all()).results || [];
   const results = [];
   for (const row of rows) {
+    if (opts.skip && opts.skip(row)) continue;
     if (budget.remaining < 4) break;
     try { results.push({ id: row.id, ...(await syncAccount(row, env, budget)) }); }
     catch (e) { console.error('Gmail sync error for account', row.id, String(e?.message || e)); results.push({ id: row.id, error: true }); }

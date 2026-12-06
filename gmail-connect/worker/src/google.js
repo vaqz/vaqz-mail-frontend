@@ -13,7 +13,9 @@ export class GmailError extends Error {
 
 // Counts external subrequests so one invocation stays under the Workers limit.
 export class Budget {
-  constructor(limit, fetchImpl = fetch) { this.remaining = limit; this.fetchImpl = fetchImpl; }
+  // Wrap fetch so it is never called with `this` set to the Budget (Workers throws
+  // "Illegal invocation" for that).
+  constructor(limit, fetchImpl = fetch) { this.remaining = limit; this.fetchImpl = (url, init) => fetchImpl(url, init); }
   async fetch(url, init) {
     if (this.remaining <= 0) throw new BudgetExceeded('Subrequest budget exhausted');
     this.remaining--;
