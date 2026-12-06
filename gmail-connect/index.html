@@ -13,11 +13,17 @@
   <header>
     <div class="brand">
       <div class="logo" aria-hidden="true">✉</div>
-      <div><h1>Mail Connect</h1><p>Vaqz Mobiz · Gmail connections</p></div>
+      <div><h1>Mail Connect</h1><p>Vaqz Mobiz · Gmail &amp; Hotmail connections</p></div>
     </div>
     <div class="status" id="user-chip"><span class="dot"></span> <span id="user">Signed in</span></div>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="Mail providers">
+    <button type="button" role="tab" id="tab-gmail" class="active" aria-selected="true" aria-controls="gmail-view">Gmail</button>
+    <button type="button" role="tab" id="tab-hotmail" aria-selected="false" aria-controls="hotmail-view">Hotmail / Outlook</button>
+  </nav>
+
+  <div id="gmail-view" role="tabpanel" aria-labelledby="tab-gmail">
   <div id="banner" class="banner" hidden></div>
 
   <section class="hero">
@@ -52,10 +58,74 @@
     <div class="step"><b>2</b><div><strong>Automatic sync</strong><p>New inbox mail arrives within seconds (or within a minute if instant delivery is off).</p></div></div>
     <div class="step"><b>3</b><div><strong>Messages reach your mailbox</strong><p>Copies go only to the fixed destination. Disconnect any time.</p></div></div>
   </section>
+  </div>
+
+  <div id="hotmail-view" role="tabpanel" aria-labelledby="tab-hotmail" hidden>
+  <div id="ms-banner" class="banner" hidden></div>
+
+  <section class="hero hero-ms">
+    <div class="eyebrow">HOTMAIL / OUTLOOK FORWARDING</div>
+    <h2>Forward Outlook mail.<br><span>One switch for every account.</span></h2>
+    <p>Connect Hotmail and Outlook accounts with Microsoft sign-in. Each inbox forwards new mail to the fixed destination and keeps its own copy.</p>
+    <button id="ms-connect" class="primary" type="button">＋ Connect Hotmail / Outlook</button>
+    <small>Your password is never seen or stored. The only permission asked is managing inbox rules. This app cannot read your mail.</small>
+  </section>
+
+  <section class="panel setup">
+    <h3>Setup status</h3>
+    <ul class="checks">
+      <li id="ms-chk-signin"><span class="ico">…</span> Microsoft sign-in</li>
+      <li id="ms-chk-dest"><span class="ico">…</span> Forwarding destination</li>
+    </ul>
+    <p class="muted">Forwarding destination (fixed): <b id="ms-destination">—</b></p>
+    <p id="ms-app-error" class="error-line" hidden></p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h3>Forwarding for all accounts</h3><p id="ms-master-summary">Loading…</p></div>
+      <span id="ms-master-pill" class="pill">—</span>
+    </div>
+    <div class="master-actions">
+      <button id="ms-all-on" type="button" class="all-on">Turn all on</button>
+      <button id="ms-all-off" type="button" class="all-off">Turn all off</button>
+    </div>
+    <div id="ms-progress" class="progress" hidden>
+      <progress id="ms-progress-bar" max="100" value="0"></progress>
+      <p id="ms-progress-text" aria-live="polite"></p>
+    </div>
+    <button id="ms-resume" type="button" class="ghost wide" hidden>Retry unfinished changes</button>
+    <div id="ms-stats" class="stats"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <div><h3>Connected accounts</h3><p id="ms-summary">Loading…</p></div>
+      <button id="ms-refresh" class="ghost" type="button">Refresh</button>
+    </div>
+    <div class="list-tools">
+      <input id="ms-search" type="search" placeholder="Search accounts" autocomplete="off" aria-label="Search accounts">
+      <div class="filters" role="group" aria-label="Filter accounts">
+        <button type="button" class="chip active" data-filter="all">All</button>
+        <button type="button" class="chip" data-filter="attention">Needs attention</button>
+        <button type="button" class="chip" data-filter="off">Off</button>
+      </div>
+    </div>
+    <div id="ms-accounts" class="accounts"></div>
+  </section>
+
+  <section class="panel how">
+    <h3>How it works</h3>
+    <div class="step"><b>1</b><div><strong>Sign in with Microsoft</strong><p>Pick the account and accept the inbox-rules permission. Repeat for each account.</p></div></div>
+    <div class="step"><b>2</b><div><strong>Outlook forwards new mail</strong><p>An inbox rule in each account forwards every new message to the fixed destination. The original stays in the Outlook inbox.</p></div></div>
+    <div class="step"><b>3</b><div><strong>Checked every few hours</strong><p>If Outlook switches forwarding off or a sign-in expires, the account shows it here with a Reconnect button.</p></div></div>
+  </section>
+  </div>
 
   <footer>Vaqz Mobiz Mail Connect · Private account manager</footer>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="/hotmail.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

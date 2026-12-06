@@ -51,3 +51,8 @@ npm test          # builds the portal bundle and runs the test suite (Node 22+, 
 npm run deploy    # wrangler deploy (runs build.mjs first)
 npm run migrate   # wrangler d1 migrations apply vaqz-gmail-connect --remote
 ```
+
+## Hotmail / Outlook forwarding
+
+A second tab manages Outlook inbox-rule forwarding to vaqz@vmdeet.art for many Microsoft accounts.
+See [../HOTMAIL.md](../HOTMAIL.md) for architecture, Microsoft setup and the staging Worker.

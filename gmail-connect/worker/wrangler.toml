@@ -1,12 +1,14 @@
 name = "vaqz-gmail-connect-api"
-main = "src/index.js"
+# src/main.js hands every Gmail request and the Gmail cron to src/index.js unchanged,
+# and routes Hotmail paths plus the hourly Hotmail cron to src/ms/.
+main = "src/main.js"
 compatibility_date = "2026-11-28"
 workers_dev = true
 preview_urls = false
 # Portal address (Cloudflare custom domain)
 routes = [{ pattern = "go.vmhub.top", custom_domain = true }]
 
-# Embeds ../index.html, ../app.js and ../styles.css into src/static.generated.js
+# Embeds ../index.html, ../app.js, ../styles.css and ../hotmail.js into src/static.generated.js
 [build]
 command = "node build.mjs"
 
@@ -34,6 +36,9 @@ MAX_MESSAGES_PER_RUN = "10"
 GMAIL_PUSH_TOPIC = "projects/vaqz-gmail-connect/topics/gmail-connect"
 PUSH_SERVICE_ACCOUNT = "gmail-connect-push@vaqz-gmail-connect.iam.gserviceaccount.com"
 PUSH_AUDIENCE = "https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev/gmail/push"
+# Hotmail / Outlook forwarding. The destination is fixed in src/ms/config.js; this must match it
+# or Hotmail forwarding changes are switched off. Independent of DESTINATION_EMAIL above (Gmail).
+HOTMAIL_DESTINATION = "vaqz@vmdeet.art"
 
 [[d1_databases]]
 binding = "DB"
@@ -47,8 +52,43 @@ name = "EMAIL"
 destination_address = "vaqz@vmhub.top"
 
 [triggers]
-crons = ["* * * * *"]
+# "* * * * *"  Gmail: watch renewal + safety-net polling (unchanged)
+# "23 * * * *" Hotmail: finish pending changes + health checks (separate invocation)
+crons = ["* * * * *", "23 * * * *"]
 
 # Secrets (never commit):
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  - from Google Cloud Console (you add these)
 #   TOKEN_ENCRYPTION_KEY                    - base64url 32-byte key (already generated in Cloudflare)
+#   MS_CLIENT_ID, MS_CLIENT_SECRET          - Microsoft Entra app (Hotmail). Until both are set the
+#                                             Hotmail tab shows "not configured" and does nothing.
+
+# ---------------------------------------------------------------------------------------------
+# Test Worker: `wrangler deploy --env staging`. Separate Worker, separate D1 database, no custom
+# domain, no cron, no Gmail push and no Gmail delivery binding, so it cannot touch production
+# data or send mail. Nothing below is inherited from production except the build step.
+[env.staging]
+name = "vaqz-gmail-connect-api-staging"
+workers_dev = true
+preview_urls = false
+routes = []
+
+[env.staging.vars]
+PUBLIC_BASE_URL = "https://vaqz-gmail-connect-api-staging.vaqzvasquez.workers.dev"
+ACCESS_TEAM_DOMAIN = "lucky-bonus-945d"
+# Audience tag of a separate Access application protecting the staging hostname (created at
+# staging setup). Until it is filled in, the staging Worker refuses every request (fails closed).
+ACCESS_AUD = ""
+ALLOWED_EMAILS = "vaqzvasquez@gmail.com"
+HOTMAIL_DESTINATION = "vaqz@vmdeet.art"
+GMAIL_QUERY = "in:inbox"
+MAX_MESSAGES_PER_RUN = "10"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "vaqz-gmail-connect-staging"
+# Filled in when the staging database is created (wrangler d1 create vaqz-gmail-connect-staging).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[env.staging.triggers]
+crons = []

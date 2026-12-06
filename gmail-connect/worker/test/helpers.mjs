@@ -12,12 +12,22 @@ export function createD1() {
   const dir = fileURLToPath(new URL('../migrations/', import.meta.url));
   for (const f of readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) db.exec(readFileSync(dir + f, 'utf8'));
   const stmt = (sql, params = []) => ({
+    _sql: sql, _params: params,
     bind: (...p) => stmt(sql, p),
     async run() { const r = db.prepare(sql).run(...params); return { success: true, meta: { changes: Number(r.changes) } }; },
     async first() { return db.prepare(sql).get(...params) ?? null; },
     async all() { return { results: db.prepare(sql).all(...params) }; },
   });
-  return { prepare: sql => stmt(sql), _raw: db };
+  // D1 batch: all statements in one transaction, rolled back together on error.
+  async function batch(list) {
+    db.exec('BEGIN');
+    try {
+      const out = list.map(s => ({ results: db.prepare(s._sql).all(...s._params), success: true }));
+      db.exec('COMMIT');
+      return out;
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+  return { prepare: sql => stmt(sql), batch, _raw: db };
 }
 
 export const TEAM = 'testteam';

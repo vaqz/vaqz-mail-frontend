@@ -1,4 +1,4 @@
-// Embeds the static portal (gmail-connect/index.html, app.js, styles.css) into the Worker
+// Embeds the static portal (gmail-connect/index.html, app.js, styles.css, hotmail.js) into the Worker
 // so the portal and API share one origin behind Cloudflare Access.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,7 @@ const files = {
   '/index.html': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+  '/hotmail.js': ['hotmail.js', 'text/javascript; charset=utf-8'],
 };
 const out = {};
 for (const [route, [file, type]] of Object.entries(files)) out[route] = { type, body: readFileSync(join(portal, file), 'utf8') };
