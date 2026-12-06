@@ -75,9 +75,9 @@ routes = []
 [env.staging.vars]
 PUBLIC_BASE_URL = "https://vaqz-gmail-connect-api-staging.vaqzvasquez.workers.dev"
 ACCESS_TEAM_DOMAIN = "lucky-bonus-945d"
-# Audience tag of a separate Access application protecting the staging hostname (created at
-# staging setup). Until it is filled in, the staging Worker refuses every request (fails closed).
-ACCESS_AUD = ""
+# Audience tag of the staging-only Access application "vaqz-gmail-connect-api-staging - Cloudflare
+# Workers" (attached to this Worker; Cloudflare account members only).
+ACCESS_AUD = "1fe75b4e94dd2cf91d8706fccbffa22c5800692517ac1286c973abdce714e7ec"
 ALLOWED_EMAILS = "vaqzvasquez@gmail.com"
 HOTMAIL_DESTINATION = "vaqz@vmdeet.art"
 GMAIL_QUERY = "in:inbox"
@@ -86,8 +86,7 @@ MAX_MESSAGES_PER_RUN = "10"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "vaqz-gmail-connect-staging"
-# Filled in when the staging database is created (wrangler d1 create vaqz-gmail-connect-staging).
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "394870a3-c9c5-4d7b-b48b-a4c7c55de97b"
 migrations_dir = "migrations"
 
 [env.staging.triggers]

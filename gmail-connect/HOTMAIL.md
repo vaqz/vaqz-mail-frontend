@@ -148,15 +148,24 @@ problem" and accounts are not disconnected.
 It cannot touch production data or send Gmail copies. Until its Access audience (`ACCESS_AUD`) is
 filled in, it refuses every request.
 
-Staging setup, done only after approval:
+Staging status (deployed 2026-12-06, after approval):
 
-1. Create the D1 database `vaqz-gmail-connect-staging`, put its id in `wrangler.toml`, and apply
-   migrations 0001–0003 to it.
-2. Create a Cloudflare Access application for the staging hostname, using the same policy as
-   production, and put its audience tag in `ACCESS_AUD`.
-3. Set a separate staging `TOKEN_ENCRYPTION_KEY`, generated and stored directly in Cloudflare, plus
-   the two Microsoft secrets.
-4. `npm run build && npx wrangler deploy --env staging`
+| Item | Value |
+| --- | --- |
+| URL | https://vaqz-gmail-connect-api-staging.vaqzvasquez.workers.dev |
+| Worker | `vaqz-gmail-connect-api-staging` (workers.dev only, preview URLs off, no cron, no custom domain or routes) |
+| D1 | `vaqz-gmail-connect-staging` (`394870a3-c9c5-4d7b-b48b-a4c7c55de97b`), binding `DB`, migrations 0001–0003 applied and recorded in `d1_migrations` |
+| Access | Application "vaqz-gmail-connect-api-staging - Cloudflare Workers", attached to the Worker itself, policy: Cloudflare account members only. The Worker also verifies the Access token (audience in `ACCESS_AUD`) and `ALLOWED_EMAILS`, and returns 401 without it |
+| Secrets | `TOKEN_ENCRYPTION_KEY` only: a new random key generated inside Cloudflare, not shared with production and never displayed. `MS_CLIENT_ID` / `MS_CLIENT_SECRET` are not set yet |
+| Microsoft redirect URI | `https://vaqz-gmail-connect-api-staging.vaqzvasquez.workers.dev/ms/oauth/callback` |
+
+The Gmail parts on staging are inert: there are no Google credentials, no push settings and no mail
+binding, so nothing can be connected, synced or sent.
+
+The upload was done through the Cloudflare API, because the build sandbox cannot install
+Wrangler. Each of the 14 modules was verified by SHA-256 against this branch, and the Gmail
+modules are byte-identical to production. Future staging deploys can use
+`npm run deploy:staging` from a machine with Wrangler.
 
 ### Manual test on staging (with 1–2 real Hotmail accounts)
 
