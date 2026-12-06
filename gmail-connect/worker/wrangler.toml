@@ -3,6 +3,8 @@ main = "src/index.js"
 compatibility_date = "2026-11-28"
 workers_dev = true
 preview_urls = false
+# Portal address (Cloudflare custom domain)
+routes = [{ pattern = "go.vmhub.top", custom_domain = true }]
 
 # Embeds ../index.html, ../app.js and ../styles.css into src/static.generated.js
 [build]
@@ -11,18 +13,27 @@ command = "node build.mjs"
 [observability]
 enabled = true
 
+[observability.logs]
+enabled = true
+invocation_logs = true
+
 [vars]
-PUBLIC_BASE_URL = "https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev"
+PUBLIC_BASE_URL = "https://go.vmhub.top"
 # Cloudflare Access (Zero Trust) team + the audience tag of the "vaqz-gmail-connect-api" Access application
 ACCESS_TEAM_DOMAIN = "lucky-bonus-945d"
 ACCESS_AUD = "e340617e6036358e6e1b2b8863df67081956a2a9ee7e62a81a02b544420b3078"
 # Extra guard on top of the Access policy
 ALLOWED_EMAILS = "vaqzvasquez@gmail.com"
 # Sender on a zone with Email Routing enabled. Destination is fixed in code and in the binding below.
-SEND_FROM = "gmail-connect@vaqzmobiz.com"
-DESTINATION_EMAIL = "netflixegy889@gmail.com"
+SEND_FROM = "gmail-connect@vmhub.top"
+DESTINATION_EMAIL = "vaqz@vmhub.top"
 GMAIL_QUERY = "in:inbox"
 MAX_MESSAGES_PER_RUN = "10"
+# Gmail push notifications (instant delivery). Pub/Sub posts to PUSH_AUDIENCE, which has a
+# Cloudflare Access bypass; requests there are authenticated by Google's signed token instead.
+GMAIL_PUSH_TOPIC = "projects/vaqz-gmail-connect/topics/gmail-connect"
+PUSH_SERVICE_ACCOUNT = "gmail-connect-push@vaqz-gmail-connect.iam.gserviceaccount.com"
+PUSH_AUDIENCE = "https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev/gmail/push"
 
 [[d1_databases]]
 binding = "DB"
@@ -33,10 +44,10 @@ migrations_dir = "migrations"
 # Locked to the single verified destination mailbox.
 [[send_email]]
 name = "EMAIL"
-destination_address = "netflixegy889@gmail.com"
+destination_address = "vaqz@vmhub.top"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 
 # Secrets (never commit):
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  - from Google Cloud Console (you add these)

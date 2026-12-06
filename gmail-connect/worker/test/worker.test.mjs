@@ -206,7 +206,7 @@ test('sync forwards new mail oldest-first to the fixed destination and dedupes',
   const id = ctx.db._raw.prepare('SELECT id FROM connected_accounts').get().id;
   const r = await (await ctx.call(`/api/accounts/${id}/sync`, { method: 'POST' })).json();
   assert.equal(r.forwarded, 2);
-  assert.deepEqual(ctx.env._sent.map(m => m.subject), ['[Gmail: connected.user@gmail.com] Hello a', '[Gmail: connected.user@gmail.com] Hello b']);
+  assert.deepEqual(ctx.env._sent.map(m => m.subject), ['Hello a', 'Hello b'], 'original subject kept, no prefix');
   for (const m of ctx.env._sent) {
     assert.equal(m.to, FIXED_DESTINATION);
     assert.equal(m.replyTo, 'alice@example.org');
@@ -239,7 +239,7 @@ test('sync retries failed deliveries in order, then gives up after max attempts'
   assert.equal(ctx.db._raw.prepare("SELECT status FROM synced_messages WHERE gmail_message_id='a'").get().status, 'retry');
   ctx.env._sendFail = null;
   await syncAll(ctx.env, ctx.google.fetch);
-  assert.deepEqual(ctx.env._sent.map(m => m.subject.split('] ')[1]), ['Hello a', 'Hello b']);
+  assert.deepEqual(ctx.env._sent.map(m => m.subject), ['Hello a', 'Hello b']);
 
   ctx.google.messages.set('bad', gmailMessage('bad', t + 3));
   ctx.env._sendFail = () => true;
@@ -300,7 +300,7 @@ test('subrequest budget is respected with a large backlog', async () => {
   await syncAll(ctx.env, counting);
   assert.ok(calls <= 40, 'external calls ' + calls);
   assert.equal(ctx.env._sent.length, 10, 'per-run cap');
-  assert.equal(ctx.env._sent[0].subject.split('] ')[1], 'Hello m0', 'oldest first');
+  assert.equal(ctx.env._sent[0].subject, 'Hello m0', 'oldest first');
 });
 
 // ---------- Disconnect ----------

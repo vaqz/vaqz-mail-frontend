@@ -1,13 +1,16 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { b64url } from '../src/crypto.js';
+import { FIXED_DESTINATION } from '../src/config.js';
 
 // Minimal D1 emulation on node:sqlite.
 export function createD1() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys=ON;');
-  db.exec(readFileSync(fileURLToPath(new URL('../migrations/0001_init.sql', import.meta.url)), 'utf8'));
+  // Apply every migration in order, exactly as `wrangler d1 migrations apply` does.
+  const dir = fileURLToPath(new URL('../migrations/', import.meta.url));
+  for (const f of readdirSync(dir).filter(n => n.endsWith('.sql')).sort()) db.exec(readFileSync(dir + f, 'utf8'));
   const stmt = (sql, params = []) => ({
     bind: (...p) => stmt(sql, p),
     async run() { const r = db.prepare(sql).run(...params); return { success: true, meta: { changes: Number(r.changes) } }; },
@@ -46,7 +49,7 @@ export function makeEnv(db, overrides = {}) {
     GOOGLE_CLIENT_SECRET: 'test-client-secret',
     TOKEN_ENCRYPTION_KEY: b64url(crypto.getRandomValues(new Uint8Array(32))),
     SEND_FROM: 'gmail-connect@example.com',
-    DESTINATION_EMAIL: 'netflixegy889@gmail.com',
+    DESTINATION_EMAIL: FIXED_DESTINATION,
     EMAIL: { send: async m => { if (env._sendFail?.()) throw new Error('E_DELIVERY_FAILED'); sent.push(m); return { messageId: 'm' + sent.length }; } },
     ...overrides,
   };

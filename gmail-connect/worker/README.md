@@ -3,7 +3,7 @@
 Mobile-first portal for connecting Gmail accounts with **read-only** Google OAuth and copying
 new inbox mail to one **fixed** destination mailbox.
 
-Live: https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev (Cloudflare Access protected)
+Live: https://go.vmhub.top (Cloudflare Access protected)
 
 ## Architecture
 - One Worker (`vaqz-gmail-connect-api`) serves the portal (`../index.html`, `../app.js`, `../styles.css`,
@@ -12,8 +12,8 @@ Live: https://vaqz-gmail-connect-api.vaqzvasquez.workers.dev (Cloudflare Access 
   (policy: Cloudflare account members). The Worker also verifies the Access JWT itself (signature,
   audience, issuer, expiry, `ALLOWED_EMAILS`) and fails closed if Access is not configured.
 - D1 `vaqz-gmail-connect`: accounts, delivery log, OAuth states. Schema in `migrations/`.
-- Cron every 5 minutes syncs all active accounts.
-- `send_email` binding `EMAIL` locked to `netflixegy889@gmail.com`; the same address is a code constant
+- Gmail push notifications (`src/push.js`) trigger an instant sync; a cron every minute renews watches and polls as a safety net.
+- `send_email` binding `EMAIL` locked to `vaqz@vmhub.top`; the same address is a code constant
   (`src/config.js`). There is no API or setting that changes the destination.
 
 ## Security
